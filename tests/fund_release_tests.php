@@ -55,6 +55,8 @@ test_import($p, test_sql('database/schema.sql'));
  $extensionSql = preg_replace('/ALTER TABLE users\\s+ADD COLUMN dispatcher_truck_type VARCHAR\\(25\\).*?;/is', '', $extensionSql);
  $extensionSql = preg_replace('/ALTER TABLE users ADD COLUMN dispatcher_truck_types JSON NULL AFTER dispatcher_truck_type\\s*;/is', '', $extensionSql);
  test_import($p, $extensionSql);
+// Trip planning now persists shipment fields added after the historical base schema.
+test_import($p, test_sql('database/migrations/2026-11-20_02_trip_shipment_details.sql'));
 $users = [];
 $mk = function (string $username, string $role) use ($p, &$users) {
     $shift = roleIsDispatcher($role) ? 'Day' : null;
