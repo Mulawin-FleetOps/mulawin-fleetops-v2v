@@ -956,7 +956,7 @@ const AnalyticsAutoSync = {
         plot('Parts Issued Quantity by Part','hbar',issuedParts.map(issuedLabel),
           [{label:'Issued quantity per part',data:issuedParts.map(x=>Number(x.units)),color:colors[3]}],
           {note:'Shows the recorded quantity issued for each part during the selected period. Each bar belongs to one specific Part ID and its unit of measure; quantities of different parts or units are not added together.'});
-        supporting = reportTable('Frequently used parts', [['Part','part_number'],['Unit','unit'],['Issued quantity','units'],['Issued value',x=>moneyFmt(x.value)],['Releases','releases']],used,12);
+        supporting += reportTable('Frequently used parts', [['Part','part_number'],['Unit','unit'],['Issued quantity','units'],['Issued value',x=>moneyFmt(x.value)],['Releases','releases']],used,12);
         note = '5.2.4 · Issued value, release frequency and issued quantity are separate recorded measures. Quantities are compared per part and unit of measure, never added across incompatible units.';
       } else {
         basic('Stock-in movements',Number(by('Stock In').movements||0),'Recorded stock-in events');
@@ -982,8 +982,16 @@ const AnalyticsAutoSync = {
       + '<a href="#admin_diagnostic_analytics?'+baseQuery+'" class="'+(diagnostic?'active':'')+'"><i class="bi bi-search"></i> Diagnostic Analytics</a></div>';
     const reportNav = '<div class="ax-report-nav"><span>Other consolidated reports:</span>'
       + [['management','Management']].map(([id,name])=>'<a class="'+(kind===id?'active':'')+'" href="#'+analyticsPage+'?topic='+encodeURIComponent(topic)+'&report='+id+'&from='+encodeURIComponent(per.from||'')+'&to='+encodeURIComponent(per.to||'')+'">'+name+'</a>').join('')+'</div>';
+    const diagnosticErrors = [
+      ...(Array.isArray(d._errors)?d._errors:[]),
+      ...(Array.isArray(d.maintenanceDiagnosis?._errors)?d.maintenanceDiagnosis._errors:[]),
+      ...(Array.isArray(d.inventoryDiagnosis?._errors)?d.inventoryDiagnosis._errors:[]),
+      ...(Array.isArray(d.financeDiagnosis?._errors)?d.financeDiagnosis._errors:[]),
+      ...(Array.isArray(d.incidentEvidence?._errors)?d.incidentEvidence._errors:[])
+    ];
     const diagnosisHtml = diagnostic
       ? '<section class="ax-diagnosis" aria-label="Evidence-based diagnostic findings"><div class="ax-diagnosis-head"><h3>Diagnostic findings from recorded data</h3><p>Observed pattern → supporting evidence → what to investigate. These are evidence-backed leads, not confirmed root causes.</p></div>'+
+        (diagnosticErrors.length?'<p class="small text-danger">Some evidence could not be loaded. These findings may be incomplete; review the source records and data-loading warnings.</p>':'')+
         (findings.length ? '<div class="ax-finding-grid">'+findings.map(f=>
           '<article class="ax-finding"><strong>'+escape(f.title)+'</strong>'+
           '<p><b>Finding:</b> '+escape(f.observed)+'</p>'+
