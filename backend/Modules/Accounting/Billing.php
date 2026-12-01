@@ -387,8 +387,15 @@ final class Billing {
         $amount = moneyField($d, 'amount');
         $pay = Money::paymentFields($d, 'payment_date');
         $ar = field($d, 'ar_number', 40);
-        $ref = $pay['reference_number'] ?? ($pay['payment_method'] === 'Cash' ? 'CASH ' . $ar : null);
-        must($ref !== null, 'Enter the payment reference number.');
+        // Only electronic payments have a transaction reference field. For
+        // cheque collections the cheque number is the actual payment reference;
+        // cash uses the unique acknowledgement receipt number.
+        $ref = match ($pay['payment_method']) {
+            'Cash' => 'CASH ' . $ar,
+            'Cheque' => 'CHEQUE ' . $pay['cheque_number'],
+            default => $pay['reference_number'],
+        };
+        must($ref !== null, 'Enter the applicable payment reference number.');
         must(Files::has('ack_receipt'), 'Attach the acknowledgement receipt before confirming the payment.', 422);
         return transaction(function (PDO $p) use ($u, $id, $amount, $pay, $ar, $ref) {
             $b = self::lock($p, $id);
