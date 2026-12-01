@@ -46,6 +46,8 @@ test_import($p, test_sql('database/schema.sql'));
  test_import($p, $extensionSql);
 // Trip planning now persists shipment fields added after the historical base schema.
 test_import($p, test_sql('database/migrations/2026-11-20_02_trip_shipment_details.sql'));
+$p->exec("CREATE TABLE IF NOT EXISTS schema_migrations (id VARCHAR(80) PRIMARY KEY, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)");
+test_import($p, test_sql('database/migrations/2026-11-21_01_general_budget_approvals.sql'));
 $staff = ['admin' => ['tvillanueva', 'Teresita Villanueva'], 'operations_head' => ['rmanalo', 'Ricardo Manalo'], 'motorpool' => ['ebautista', 'Ernesto Bautista'],
     'purchasing' => ['msantos', 'Maricel Santos'], 'finance' => ['laquino', 'Lourdes Aquino'], 'billing' => ['jramos', 'Jocelyn Ramos'], 'audit' => ['amendoza', 'Arnel Mendoza'],
     'car_carrier_dispatcher' => ['jcastillo', 'Jomar Castillo']];
@@ -112,7 +114,9 @@ ok(Billing::read($bil, 'billing_overview', [])['counts']['overdue_n'] == 0 && on
 
 // ---------------------------------------------------------------------
 section('B. Finance workspace reads');
-Finance::action($fin, 'budget_set', ['amount' => 80000, 'period_start' => date('Y-m-01'), 'period_end' => date('Y-m-t')]);
+Finance::action($fin, 'budget_set', ['amount' => 80000, 'period_start' => date('Y-m-d'), 'period_end' => date('Y-m-t')]);
+$budgetRequest=(int)one($p,'SELECT MAX(id) AS id FROM general_budget_requests')['id'];
+Finance::action($U('admin'), 'budget_decide', ['request_id'=>$budgetRequest, 'decision'=>'approve']);
 $_FILES = []; Finance::action($fin, 'payable_add', ['payee' => 'MERALCO', 'category' => 'Utilities', 'description' => 'Garage electricity, October', 'amount' => 5400, 'due_on' => date('Y-m-d', strtotime('-3 days'))]);
 Finance::action($fin, 'payable_add', ['payee' => 'MAYNILAD', 'category' => 'Utilities', 'description' => 'Garage water, October', 'amount' => 1250, 'due_on' => date('Y-m-d', strtotime('+10 days'))]);
 $pur = $U('purchasing');
