@@ -904,6 +904,16 @@ const AnalyticsAutoSync = {
       + '<a href="#admin_diagnostic_analytics?'+baseQuery+'" class="'+(diagnostic?'active':'')+'"><i class="bi bi-search"></i> Diagnostic Analytics</a></div>';
     const reportNav = '<div class="ax-report-nav"><span>Other consolidated reports:</span>'
       + [['management','Management']].map(([id,name])=>'<a class="'+(kind===id?'active':'')+'" href="#'+analyticsPage+'?topic='+encodeURIComponent(topic)+'&report='+id+'&from='+encodeURIComponent(per.from||'')+'&to='+encodeURIComponent(per.to||'')+'">'+name+'</a>').join('')+'</div>';
+    const diagnosisHtml = diagnostic
+      ? '<section class="ax-diagnosis" aria-label="Evidence-based diagnostic findings"><div class="ax-diagnosis-head"><h3>Diagnostic findings from recorded data</h3><p>Observed pattern → supporting evidence → what to investigate. These are evidence-backed leads, not confirmed root causes.</p></div>'+
+        (findings.length ? '<div class="ax-finding-grid">'+findings.map(f=>
+          '<article class="ax-finding"><strong>'+escape(f.title)+'</strong>'+
+          '<p><b>Finding:</b> '+escape(f.observed)+'</p>'+
+          '<p><b>Recorded evidence:</b> '+escape(f.evidence)+'</p>'+
+          '<p><b>Next investigation:</b> '+escape(f.investigate)+'</p>'+
+          '<small>Basis: '+escape(f.basis)+'</small></article>').join('')+'</div>'
+        : '<p class="small text-muted mb-0">No supported diagnostic finding from the currently selected records. Try a wider date range or inspect the source records; no cause can be inferred from missing data.</p>')+
+        '</section>' : '';
     const visuals = '<div class="ax-charts">' + charts.join('') + '</div>';
     const css = '<style>'
       // The analytics card owns the full header, just like the other reports.
@@ -934,6 +944,7 @@ const AnalyticsAutoSync = {
       + '.ax-kpi-icon{grid-row:span 3;background:#eef7f1;border-radius:9px;color:#18794e;width:34px;height:34px;display:grid;place-items:center;}'
       + '.ax-kpi span{font-size:11px;color:#63776b;}.ax-kpi strong{font-size:23px;font-weight:750;line-height:1.25;color:#203d2c;overflow-wrap:anywhere;}'
       + '.ax-kpi small{font-size:10px;color:#849489;}.ax-charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-bottom:18px;}'
+      + '.ax-diagnosis{background:#fff;border:1px solid #d7e6db;border-radius:12px;padding:15px;margin:0 0 18px;}.ax-diagnosis-head h3{font-size:15px;color:#20563a;font-weight:750;margin:0 0 4px;}.ax-diagnosis-head p{font-size:12px;color:#5d7164;margin:0 0 12px;}.ax-finding-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}.ax-finding{border:1px solid #e0e9e3;border-radius:9px;padding:12px;min-width:0;}.ax-finding>strong{font-size:13px;color:#21583c;}.ax-finding p{font-size:12px;line-height:1.5;margin:7px 0;color:#455f50;overflow-wrap:anywhere;}.ax-finding p b{color:#294f3a;}.ax-finding small{font-size:10px;color:#7c897e;}'
       + '.ax-chart-card{min-width:0;}.ax-chart-card .ws-panel{height:100%;}.ax-caption{font-size:11px;color:#738377;margin:9px 0 0;}'
       + '.ax-chart-inner{display:grid;gap:12px;min-width:0;padding:2px 0 4px;}'
       + '.ax-chart-inner .mr-chart{width:100%;max-width:100%;min-width:0;overflow:hidden;}'
@@ -946,11 +957,11 @@ const AnalyticsAutoSync = {
       + '.ax-report-nav a.active{background:#1d754b;color:#fff}.ax-subfilter{display:flex;align-items:center;gap:10px;margin:12px 0;}'
       + '.ax-subfilter label{font-size:12px;white-space:nowrap}.ax-subfilter select{max-width:230px}.ax-note{font-size:11px;color:#708073;padding:10px 0 0;}'
       + '@media(max-width:950px){.ax-categories{grid-template-columns:repeat(2,1fr)}.ax-kpis{grid-template-columns:repeat(2,1fr)}}'
-      + '@media(max-width:650px){.ax-shell{padding:12px}.ax-charts{grid-template-columns:1fr}.ax-category{font-size:11px}.ax-kpis{grid-template-columns:1fr 1fr}.ax-kpi strong{font-size:20px}.ax-mode-tabs a{font-size:12px}}'
+      + '@media(max-width:650px){.ax-shell{padding:12px}.ax-finding-grid{grid-template-columns:1fr}.ax-charts{grid-template-columns:1fr}.ax-category{font-size:11px}.ax-kpis{grid-template-columns:1fr 1fr}.ax-kpi strong{font-size:20px}.ax-mode-tabs a{font-size:12px}}'
       + '</style>';
     ctx.el.innerHTML = css + '<div class="ax-shell"><div class="ax-header"><div><span class="ax-objective">OBJECTIVE 5 · HEAD ADMIN ONLY</span>'
       + '<h2>'+(diagnostic?'Diagnostic':'Descriptive')+' Analytics · '+escape(kind==='management'?'Management Reports':kind==='audit'?'Audit Reports':selected[1])+'</h2>'
-      + '<p>'+(diagnostic?'Investigate recurring issues, ranked contributors, receivables aging and part consumption.':'Recorded performance summaries, totals and trends by reporting period.')+'</p></div>'
+      + '<p>'+(diagnostic?'Diagnose recorded operational and financial patterns using findings, supporting evidence and next investigations. Causes are not assumed.':'Recorded performance summaries, totals and trends by reporting period.')+'</p></div>'
       + '<div class="ax-header-right no-print"><div class="page-access-actions">'
       + '<span class="page-access-tag"><i class="bi bi-shield-check" aria-hidden="true"></i> <span>Management access</span></span>'
       + '<button type="button" class="btn btn-sm btn-outline-secondary report-back-btn" data-ax-back-reports>'
@@ -964,7 +975,7 @@ const AnalyticsAutoSync = {
       + '<button type="button" class="btn btn-outline-secondary btn-sm" id="ax-quarter">Last 3 months</button>'
       + '</div>'
       + focusHtml + '<h3 class="h6 mb-3">'+escape(diagnostic?'Diagnostic findings':'Performance overview')+'</h3>'
-      + metricHtml + visuals + supporting + '<p class="ax-note">'+escape(note)+'</p>' + reportNav + '</div>';
+      + metricHtml + diagnosisHtml + visuals + supporting + '<p class="ax-note">'+escape(note)+'</p>' + reportNav + '</div>';
     ctx.el.querySelector('[data-ax-back-reports]')?.addEventListener('click', () => App.go('reports_center'));
     ctx.el.querySelectorAll('[data-ax-topic]').forEach(button => button.addEventListener('click',()=>categoryGo(button.dataset.axTopic)));
     ctx.el.querySelector('#ax-apply')?.addEventListener('click',()=>{
