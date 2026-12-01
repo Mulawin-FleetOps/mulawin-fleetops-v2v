@@ -140,8 +140,10 @@ $dash = Analytics::read($fin, 'dashboard', []);
 $card = array_values(array_filter($dash['cards'] ?? [], fn($c) => $c['label'] === 'Purchasing budget available'))[0] ?? null;
 ok($card !== null && (float)$card['value'] === 0.0 && str_contains(json_encode($dash['alerts'] ?? []), 'period ended'), 'Finance dashboard: expired budget shows 0 available and the alert', json_encode($card));
 $C = $po([['part_id' => $P1, 'quantity' => 1, 'unit_price' => 3250]], 'Spare brake pads');
-Purchasing::action($fin, 'po_decide', ['po_id' => $C, 'decision' => 'approve']);
-ok($row($C)['status'] === 'Rejected - Insufficient Budget', 'approval with an expired budget is auto-rejected (unchanged rule)');
+ok($row($C)['status'] === 'Rejected - Insufficient Budget',
+   'PO request is rejected immediately before Finance approval when the budget period has ended');
+fails(fn() => Purchasing::action($fin, 'po_decide', ['po_id' => $C, 'decision' => 'approve']),
+    'a budget-rejected PO cannot enter Finance approval', 409);
 $p->exec("UPDATE budgets SET period_start=DATE_FORMAT(CURRENT_DATE(),'%Y-%m-01'), period_end=LAST_DAY(CURRENT_DATE()) WHERE id=$b1");
 
 // ---------------------------------------------------------------------
