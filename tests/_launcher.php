@@ -254,7 +254,12 @@ function test_create_planned_trip(array $ops, array $payload, bool $assign = tru
         insert($p, 'client_route_rates', ['route_id' => $routeId, 'version_no' => 1, 'rate_type' => 'Flat', 'rate_amount' => '1100', 'status' => 'Approved',
             'entered_by' => $ops['id'], 'effective_from' => date('Y-m-d H:i:s', time() - 60)]);
     }
-    $res = Trips::action($ops, 'create', $payload + ['client_route_id' => $routeId, 'dispatcher_assignment' => $role . ':Day', 'responsible_dispatcher_id' => $disp['id']]); // explicit fixture values win
+    // New trip-planning rules require real shipment details. This is only
+    // disposable test fixture data; callers can override every value.
+    $shipment = ['consignee' => 'Receiving warehouse', 'cargo_description' => 'Packed goods',
+        'cargo_quantity' => '10', 'cargo_unit' => 'Boxes',
+        'units_planned' => '2', 'container_size' => '20ft'];
+    $res = Trips::action($ops, 'create', $payload + $shipment + ['client_route_id' => $routeId, 'dispatcher_assignment' => $role . ':Day', 'responsible_dispatcher_id' => $disp['id']]); // explicit fixture values win
     if (!$assign) return $res;
     $tid = (int)$res['trip_id'];
     $v = one($p, "SELECT * FROM vehicles WHERE active=1 AND truck_type=? AND status='Available'
