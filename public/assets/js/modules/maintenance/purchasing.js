@@ -1584,8 +1584,8 @@ App.page('purchase_orders', {
     el.querySelector('[data-soa-review]')?.addEventListener('click',()=>{
       UI.formModal('Compare Diesel PO and Supplier SOA',[
         {name:'decision',label:'Comparison result',type:'select',
-          options:[{value:'match',label:'Match — SOA agrees with approved PO'},
-                   {value:'mismatch',label:'Mismatch — SOA differs from PO'}],
+          options:[['match','Match — SOA agrees with approved PO'],
+                   ['mismatch','Mismatch — SOA differs from PO']],
           required:true,col:12},
         {name:'notes',label:'Review notes / mismatch details',col:12,
           help:'For a mismatch, describe the difference (liters, unit price, amount, or document details).'}
