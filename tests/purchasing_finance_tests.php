@@ -104,7 +104,7 @@ ok($row($A)['status'] === 'Approved' && $row($A)['payment_status'] === 'Pending 
 $invariant('after approval');
 fails(fn() => $pay($A, 100, 'SI-1001'), 'nothing to pay before any item is received', 409, 'Nothing to pay');
 $l = $lines($A);
-Purchasing::action($pur, 'po_receive', ['po_id' => $A, 'receive' => [['line_id' => $l[0]['id'], 'qty' => 2]], 'supplier_invoice_no' => 'SI-1001']);
+Purchasing::action($pur, 'po_receive', ['po_id' => $A, 'receive' => [['line_id' => $l[0]['id'], 'qty' => 2]], 'warranty' => [['line_id' => $l[0]['id'], 'status' => 'No Warranty']], 'supplier_invoice_no' => 'SI-1001']);
 ok($row($A)['status'] === 'Partially Received', 'partial delivery: Partially Received');
 fails(fn() => $pay($A, 6501, 'SI-1001'), 'cannot pay more than the received value (6,500)', 400, 'more than');
 $pay($A, 6500, 'SI-1001');
@@ -149,7 +149,7 @@ section('D. G8: budget renewal carries open POs');
 $D = $po([['part_id' => $P1, 'quantity' => 2, 'unit_price' => 3250]], 'Brake pads for ABJ 7305');
 Purchasing::action($fin, 'po_decide', ['po_id' => $D, 'decision' => 'approve']);
 $ld = $lines($D);
-Purchasing::action($pur, 'po_receive', ['po_id' => $D, 'receive' => [['line_id' => $ld[0]['id'], 'qty' => 1]]]);
+Purchasing::action($pur, 'po_receive', ['po_id' => $D, 'receive' => [['line_id' => $ld[0]['id'], 'qty' => 1]], 'warranty' => [['line_id' => $ld[0]['id'], 'status' => 'No Warranty']]]);
 ok((float)$budget()['reserved_amount'] === 6500.0, 'open PO reserves 6,500 on the first budget');
 $smallId=$submitBudget(5000);
 fails(fn() => Finance::action($users['admin'],'budget_decide',['request_id'=>$smallId,'decision'=>'approve']),
@@ -173,7 +173,7 @@ section('D2. Closed PO retains received-but-unpaid reserve on renewal');
 $closed = $po([['part_id'=>$P1,'quantity'=>2,'unit_price'=>3250]], 'Partial delivery closed before payment');
 Purchasing::action($fin,'po_decide',['po_id'=>$closed,'decision'=>'approve']);
 $cl = $lines($closed);
-Purchasing::action($pur,'po_receive',['po_id'=>$closed,'receive'=>[['line_id'=>$cl[0]['id'],'qty'=>1]]]);
+Purchasing::action($pur,'po_receive',['po_id'=>$closed,'receive'=>[['line_id'=>$cl[0]['id'],'qty'=>1]],'warranty'=>[['line_id'=>$cl[0]['id'],'status'=>'No Warranty']]]);
 Purchasing::action($pur,'po_close',['po_id'=>$closed,'reason'=>'Remaining delivery cancelled']);
 ok((float)$row($closed)['reserved_amount']===3250.0,'Closed PO retains reserve for received items');
 $beforeRenewal = $budget();
