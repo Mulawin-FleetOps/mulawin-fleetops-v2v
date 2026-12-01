@@ -9,6 +9,8 @@ on:
       - 'public/assets/js/modules/maintenance/purchasing.js'
       - 'public/assets/js/modules/administration/oversight.js'
       - 'tests/fuel_po_diagnostic_contract.test.cjs'
+      - 'tests/fuel_po_mismatch_tests.php'
+      - 'tests/run_fuel_po_mismatch_tests.php'
       - 'tests/diagnostic_evidence_contract.test.cjs'
       - '.github/workflows/fuel-po-diagnostic-checks.yml'
   workflow_dispatch:
@@ -17,6 +19,23 @@ permissions:
 jobs:
   fuel-diagnostic:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: 'yes'
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=12
+    env:
+      TEST_DB_HOST: 127.0.0.1
+      TEST_DB_USER: root
+      TEST_DB_PASS: ''
     steps:
       - uses: actions/checkout@v4
       - uses: shivammathur/setup-php@v2
@@ -37,3 +56,5 @@ jobs:
         run: |
           node tests/fuel_po_diagnostic_contract.test.cjs
           node tests/diagnostic_evidence_contract.test.cjs
+      - name: Isolated Fuel PO SOA mismatch workflow and money safety
+        run: php tests/run_fuel_po_mismatch_tests.php
