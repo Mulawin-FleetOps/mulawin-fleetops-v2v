@@ -49,6 +49,8 @@ test_import($p, test_sql('database/schema.sql'));
  $extensionSql = preg_replace('/ALTER TABLE users\\s+ADD COLUMN dispatcher_truck_type VARCHAR\\(25\\).*?;/is', '', $extensionSql);
  $extensionSql = preg_replace('/ALTER TABLE users ADD COLUMN dispatcher_truck_types JSON NULL AFTER dispatcher_truck_type\\s*;/is', '', $extensionSql);
  test_import($p, $extensionSql);
+$p->exec("CREATE TABLE IF NOT EXISTS schema_migrations (id VARCHAR(80) PRIMARY KEY, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)");
+test_import($p, test_sql('database/migrations/2026-11-21_01_general_budget_approvals.sql'));
 $users = [];
 foreach (['admin' => null, 'operations_head' => null, 'container_wingvan_dispatcher' => 'Day', 'finance' => null, 'billing' => null,
           'motorpool' => null, 'purchasing' => null, 'audit' => null] as $role => $shift) {
@@ -68,7 +70,9 @@ for ($i = 1; $i <= 2; $i++) {
 Admin::action($adm, 'setting_save', ['key' => 'inspection_min_minutes', 'value' => '0']);
 Admin::action($adm, 'setting_save', ['key' => 'dispatch_early_minutes', 'value' => '240']);
 Settings::clearCache();
-Finance::action($fin, 'budget_set', ['amount' => '100000', 'period_start' => date('Y-m-01'), 'period_end' => date('Y-m-t')]);
+Finance::action($fin, 'budget_set', ['amount' => '100000', 'period_start' => date('Y-m-d'), 'period_end' => date('Y-m-t')]);
+$budgetRequestId = (int)one($p, 'SELECT MAX(id) AS id FROM general_budget_requests')['id'];
+Finance::action($adm, 'budget_decide', ['request_id' => $budgetRequestId, 'decision' => 'approve']);
 // kenneth fixed-route pricing: fuel needs effective diesel price, truck km/L and a surveyed garage (real Admin action).
 foreach (['diesel' => '60', 'Wing Van' => '3.5'] as $k => $v) Admin::action($adm, 'pricing_save', ['setting_key' => $k, 'value' => $v, 'effective_date' => date('Y-m-d'), 'reference' => 'E2E verified fixture']);
 Admin::action($adm, 'pricing_save', ['setting_key' => 'garage', 'lat' => 14.12, 'lng' => 121.07, 'verified' => '1', 'effective_date' => date('Y-m-d'), 'reference' => 'E2E surveyed fixture']);
