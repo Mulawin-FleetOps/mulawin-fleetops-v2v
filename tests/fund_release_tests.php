@@ -57,6 +57,8 @@ test_import($p, test_sql('database/schema.sql'));
  test_import($p, $extensionSql);
 // Trip planning now persists shipment fields added after the historical base schema.
 test_import($p, test_sql('database/migrations/2026-11-20_02_trip_shipment_details.sql'));
+$p->exec("CREATE TABLE IF NOT EXISTS schema_migrations (id VARCHAR(80) PRIMARY KEY, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)");
+test_import($p, test_sql('database/migrations/2026-11-21_01_general_budget_approvals.sql'));
 $users = [];
 $mk = function (string $username, string $role) use ($p, &$users) {
     $shift = roleIsDispatcher($role) ? 'Day' : null;
@@ -67,7 +69,10 @@ foreach (array_keys(ROLE_LABELS) as $role) $mk($role, $role);
 $mk('finance2', 'finance');
 $U = fn(string $r) => $users[$r];
 $ops = $U('operations_head'); $wvd = $U('container_wingvan_dispatcher'); $fin = $U('finance'); $fin2 = $U('finance2');
-Actions::load('Trips'); Actions::load('Funds');
+Actions::load('Trips'); Actions::load('Funds'); Actions::load('Finance');
+Finance::action($fin,'budget_set',['amount'=>'1000000','period_start'=>date('Y-m-d'),'period_end'=>date('Y-m-d', time()+14*86400)]);
+$budgetRequest=(int)one($p,'SELECT MAX(id) AS id FROM general_budget_requests')['id'];
+Finance::action($U('admin'),'budget_decide',['request_id'=>$budgetRequest,'decision'=>'approve']);
 $cid = insert($p, 'clients', ['company_name' => 'FUND CLIENT', 'status' => 'Active', 'created_by' => $ops['id']]);
 insert($p, 'client_rates', ['client_id' => $cid, 'truck_type' => 'Wing Van', 'rate_per_km' => '50.00', 'minimum_charge' => '0.00', 'updated_by' => $U('billing')['id']]);
 $routeId = insert($p, 'client_routes', ['route_ref'=>'FUNDS-TEST-WV', 'client_id'=>$cid, 'truck_type'=>'Wing Van',
