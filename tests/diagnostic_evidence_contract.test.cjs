@@ -19,5 +19,5 @@ for(const title of [
 assert.match(src,/The grouping is not proof of cash shortage/);
 assert.match(src,/A repeated record does not prove the same defect recurred/);
 assert.match(src,/Missing links cannot establish whether a repair was unnecessary or unrecorded/);
-assert.match(src,/if\(diagnostic\)/);
+assert.match(src,/if\s*\(diagnostic\)/);
 console.log('PASS: all four Diagnostic Analytics topics include evidence, measured findings, limitations and investigations');
