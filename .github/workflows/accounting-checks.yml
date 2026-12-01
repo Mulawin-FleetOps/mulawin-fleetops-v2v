@@ -9,6 +9,10 @@ on:
       - 'public/assets/js/modules/accounting/**'
       - 'public/assets/js/core.js'
       - 'tests/accounting_payment_contract.test.cjs'
+      - 'tests/*finance*tests.php'
+      - 'tests/*billing*tests.php'
+      - 'tests/*fund_release*tests.php'
+      - 'tests/*integration_workflow*tests.php'
       - '.github/workflows/accounting-checks.yml'
   workflow_dispatch:
 permissions:
@@ -49,12 +53,17 @@ jobs:
       - name: Finance-Purchasing inventory and budget integrity
         run: php tests/run_inventory_finance_tests.php
       - name: Purchasing to Finance PO money lifecycle
+        if: success() || failure()
         run: php tests/run_purchasing_finance_tests.php
       - name: Billing verification and adjustment workflow
+        if: success() || failure()
         run: php tests/run_billing_adjustment_tests.php
       - name: Finance-Billing workspace and access behavior
+        if: success() || failure()
         run: php tests/run_accounting_workspace_tests.php
       - name: Trip fund release and liquidation workflow
+        if: success() || failure()
         run: php tests/run_fund_release_tests.php
       - name: Cross-department accounting end-to-end
+        if: success() || failure()
         run: php tests/run_integration_workflow_tests.php
