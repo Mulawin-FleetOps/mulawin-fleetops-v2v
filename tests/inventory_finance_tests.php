@@ -50,7 +50,8 @@ try {
     $po=(int)one($p,'SELECT MAX(id) AS id FROM purchase_orders')['id'];
     Purchasing::action($fin,'po_decide',['po_id'=>$po,'decision'=>'approve']);
     $pol=(int)one($p,'SELECT id FROM purchase_order_lines WHERE purchase_order_id=?',[$po])['id'];
-    Purchasing::action($buyer,'po_receive',['po_id'=>$po,'receive'=>[['line_id'=>$pol,'qty'=>5]],'supplier_invoice_no'=>'SI-INV-1']);
+    Purchasing::action($buyer,'po_receive',['po_id'=>$po,'receive'=>[['line_id'=>$pol,'qty'=>5]],
+        'warranty'=>[['line_id'=>$pol,'status'=>'No Warranty']], 'supplier_invoice_no'=>'SI-INV-1']);
     verify($stock()===5,'Stock received on an approved PO');
     refused(fn()=>Purchasing::action($buyer,'part_save',$part),409,'Duplicate part type, name and brand rejected');
     refused(fn()=>Purchasing::action($buyer,'adjust',['part_id'=>$pid,'quantity_delta'=>-6,'reason'=>'Test']),403,'Manual stock adjustment rejected (stock count review only)');
