@@ -278,6 +278,7 @@ final class Purchasing {
             'po_decide' => self::poDecide($u, $d),
             'po_receive' => self::poReceive($u, $d),
             'diesel_soa_attach' => self::dieselSoaAttach($u, $d),
+            'diesel_soa_match' => self::dieselSoaMatch($u, $d),
             'warranty_confirm' => self::warrantyConfirm($u, $d),
             'po_close' => self::poClose($u, $d),
             'po_details' => self::poDetails($u, $d),
@@ -307,16 +308,59 @@ final class Purchasing {
             must((bool)$po, 'Diesel PO not found.', 404);
             must($po['trip_status']==='Completed', 'Supplier SOA may be filed only after trip completion.', 409);
             must($po['status']==='Awaiting SOA', 'Only approved Diesel POs awaiting an SOA can be filed.', 409);
-            must(Files::count($p,'trip',(int)$po['trip_id'],'Supplier SOA')===0,
-                'A Supplier SOA already exists for this trip. Review it before filing another.', 409);
-            Files::store($p,$u,'supplier_soa','trip',(int)$po['trip_id'],'Supplier SOA',true,'Supplier SOA');
+            $existingSoa = Files::count($p,'trip',(int)$po['trip_id'],'Supplier SOA') > 0;
+            if (!$existingSoa) {
+                must(Files::has('supplier_soa'),
+                    'Attach a Supplier SOA photo or PDF, or provide an existing trip SOA.', 422);
+                Files::store($p,$u,'supplier_soa','trip',(int)$po['trip_id'],'Supplier SOA',true,'Supplier SOA');
+            } else {
+                must(!Files::has('supplier_soa'),
+                    'An SOA already exists for this trip. Review and use the existing document instead of uploading a duplicate.',409);
+            }
             run($p, "UPDATE diesel_purchase_orders SET status='SOA Received',
                     received_by=?, received_at=NOW(), receipt_notes=? WHERE id=?",
                 [$u['id'],'Supplier SOA photo filed by Finance after trip completion.',$id]);
             auditWithChanges($p,$u['id'],'Diesel PO','po '.$id,'supplier SOA filed and archived',
                 $po['po_number'].' recorded with Supplier SOA in Finance History.',
                 ['Status'=>$po['status']],['Status'=>'SOA Received','Supplier SOA'=>'Attached']);
-            return ['message'=>'Supplier SOA attached. Diesel PO '.$po['po_number'].' is now in Finance History. No payment was recorded.'];
+            return ['message'=>'Supplier SOA recorded for Diesel PO '.$po['po_number'].
+                '. Review PO versus SOA and mark Match or Mismatch; no payment was recorded.'];
+        });
+    }
+
+    /**
+     * Finance records the outcome of a manual PO-versus-SOA comparison.
+     * A mismatch needs an explanation and remains open for reassessment.
+     * No disbursement, budget spend or cash release is produced here.
+     */
+    private static function dieselSoaMatch(array $u, array $d): array {
+        requireRole($u, 'finance');
+        $id = idField($d,'po_id');
+        $decision = choiceField($d,'decision',['match','mismatch']);
+        $notes = $decision === 'mismatch'
+            ? field($d,'notes',500)
+            : optField($d,'notes',500);
+        return transaction(function(PDO $p) use($u,$id,$decision,$notes) {
+            must(DieselPo::ready($p),'Diesel PO workflow is unavailable.',409);
+            $po=one($p,"SELECT po.id,po.po_number,po.trip_id,po.status,t.status AS trip_status
+                FROM diesel_purchase_orders po JOIN trips t ON t.id=po.trip_id
+                WHERE po.id=? FOR UPDATE",[$id]);
+            must((bool)$po,'Diesel PO not found.',404);
+            must($po['trip_status']==='Completed','Trip completion is required before SOA matching.',409);
+            must(in_array($po['status'],['SOA Received','Discrepancy'],true),
+                'Receive the Supplier SOA before checking for a mismatch.',409);
+            must(Files::count($p,'trip',(int)$po['trip_id'],'Supplier SOA')>0,
+                'The Supplier SOA attachment is missing.',422);
+            $status=$decision==='match'?'Verified':'Discrepancy';
+            run($p,'UPDATE diesel_purchase_orders SET status=?,verified_by=?,verified_at=NOW(),verification_notes=? WHERE id=?',
+                [$status,$u['id'],$notes,$id]);
+            auditWithChanges($p,$u['id'],'Diesel PO','po '.$id,'supplier SOA '.$decision,
+                $po['po_number'].($notes?': '.$notes:''),
+                ['Status'=>$po['status']],['Status'=>$status,'Review notes'=>$notes]);
+            if ($status==='Discrepancy') Notify::roles($p,['operations_head'],
+                'Diesel PO / SOA mismatch', 'Diesel PO '.$po['po_number'].' needs reconciliation: '.$notes,'funds');
+            return ['message'=>'Diesel PO '.$po['po_number'].' marked '.$status.
+                '. This records a document comparison only; no payment was made.'];
         });
     }
 
