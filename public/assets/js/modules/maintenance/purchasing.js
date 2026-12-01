@@ -1512,7 +1512,7 @@ App.page('purchase_orders', {
   title: 'Purchase Orders',
   subtitle: 'Follow approvals, fuel orders and received deliveries.',
   openDiesel(po, d) {
-    // Finance stores the Supplier SOA photo on the PO; it remains visible in History.
+    // Finance records and compares the Supplier SOA; a mismatch stays visible for review.
     const snapshot=(()=>{
       try {return typeof po.diesel_po_json==='string'?JSON.parse(po.diesel_po_json):po.diesel_po_json||{};}
       catch (_) {return {};}
@@ -1523,7 +1523,8 @@ App.page('purchase_orders', {
     const soaDocs=docs.filter(doc=>doc.category==='Supplier SOA');
     const poDocs=docs.filter(doc=>doc.category==='Diesel PO');
     const completed=po.trip_status==='Completed';
-    const canAttach=UI.role('finance')&&completed&&po.status==='Awaiting SOA'&&!soaDocs.length;
+    const canAttach=UI.role('finance')&&completed&&po.status==='Awaiting SOA';
+    const canReview=UI.role('finance')&&completed&&['SOA Received','Discrepancy'].includes(po.status);
     const fields=[
       ['P.O. Number',UI.e(po.po_number)],
       ['Date Created',UI.datetime(po.created_at)],
@@ -1536,8 +1537,10 @@ App.page('purchase_orders', {
       ['Total',UI.money(total)],
       ['Approved By',UI.e(po.approved_by_name)],
       ['Approved At',UI.datetime(po.approved_at)],
-      ['Supplier SOA',UI.e(['SOA Received','Verified'].includes(po.status)?'Filed in Finance History':
-        soaDocs.length?'Photo attached':'Awaiting Finance upload after trip')],
+      ['Supplier SOA',UI.e(soaDocs.length?'Document recorded':'Awaiting upload after trip')],
+      ['PO / SOA comparison',UI.e(po.status==='Verified'?'Matched':
+        po.status==='Discrepancy'?'Mismatch — needs resolution':
+        po.status==='SOA Received'?'Awaiting comparison':'Not yet reviewed')],
       ['Filed By',UI.e(po.received_by_name)],
       ['Filed At',UI.datetime(po.received_at)],
       po.decision_reason?['Decision Notes',UI.e(po.decision_reason)]:null,
@@ -1546,26 +1549,57 @@ App.page('purchase_orders', {
     const html='<div class="fund-detail-section">'+UI.kv(fields)+'</div>'
       +'<section class="fund-detail-section"><div class="d-flex justify-content-between flex-wrap align-items-center gap-2 mb-2">'
       +'<h3 class="fs-6 fw-semibold mb-0">Supplier SOA Attachment</h3>'
-      +(canAttach?'<button type="button" class="btn btn-sm btn-success" data-soa-upload><i class="bi bi-camera"></i> Attach SOA Photo</button>':'')
+      +(canAttach?'<button type="button" class="btn btn-sm btn-success" data-soa-upload><i class="bi bi-camera"></i> '+(soaDocs.length?'Record Existing SOA':'Attach SOA Photo')+'</button>':'')
+      +(canReview?'<button type="button" class="btn btn-sm btn-primary" data-soa-review>Review PO / SOA</button>':'')
       +'</div>'
       +(soaDocs.length?UI.docs(soaDocs):'<p class="small text-muted mb-0">No Supplier SOA photo attached.</p>')
       +(!completed?'<p class="small text-muted mt-2 mb-0">An SOA may be uploaded after the trip is Completed.</p>':
-        ['SOA Received','Verified'].includes(po.status)?'<p class="small text-success mt-2 mb-0">Supplier SOA filed by Finance. This PO is in History; no payment is implied.</p>':'')
+        po.status==='SOA Received'?'<p class="small text-muted mt-2 mb-0">SOA filed. Compare it with the approved PO and record Match or Mismatch.</p>':
+        po.status==='Discrepancy'?'<p class="small text-danger mt-2 mb-0">Mismatch recorded. Review supplier documents and enter a resolution before marking matched.</p>':
+        po.status==='Verified'?'<p class="small text-success mt-2 mb-0">PO and Supplier SOA marked matched by Finance. No payment is implied.</p>':'')
       +'</section>'
       +'<section class="fund-detail-section"><h3 class="fs-6 fw-semibold">Other PO Documents</h3>'
       +UI.docs(poDocs,'No Diesel PO document attached.')+'</section>';
     const el=UI.drawer('Diesel PO '+UI.esc(po.po_number),html,
       {subtitle:UI.esc(po.trip_ref)+' · '+UI.esc(po.status)});
     el.querySelector('[data-soa-upload]')?.addEventListener('click',()=>{
+      if(soaDocs.length){
+        UI.confirmAction('Record existing Supplier SOA',
+          'Use the already uploaded Supplier SOA for Diesel PO '+UI.esc(po.po_number)+
+          '. The PO will then be ready for Finance comparison.',
+          'Purchasing.diesel_soa_attach',{po_id:po.id},{
+            submit:'Record Existing SOA',after:()=>App.go('purchase_orders',{type:'fuel',po_status:'received'})
+          });
+        return;
+      }
       UI.formModalFiles('Attach Supplier SOA — Diesel PO '+UI.esc(po.po_number),[
         {name:'supplier_soa',label:'Supplier SOA photo or PDF',type:'file',
-          required:true,multiple:false,col:12,
-          attrs:'accept="image/jpeg,image/png,image/webp,application/pdf"',
-          help:'Upload the Supplier SOA photo/PDF after the trip. The PO will move directly to Finance History.'}
+          required:true,multiple:false,col:12,attrs:'accept="image/jpeg,image/png,image/webp,application/pdf"'}
       ],'Purchasing.diesel_soa_attach',{
         extra:{po_id:po.id},
-        intro:'This finalizes the Diesel PO in Finance History with the SOA photo. No cash release or PO payment is recorded.',
-        after:()=>App.go('purchase_orders',{type:'fuel',po_status:'history'})
+        intro:'Files the Supplier SOA for comparison with the approved PO. This does not make a payment.',
+        after:()=>App.go('purchase_orders',{type:'fuel',po_status:'received'})
+      });
+    });
+    el.querySelector('[data-soa-review]')?.addEventListener('click',()=>{
+      UI.formModal('Compare Diesel PO and Supplier SOA',[
+        {name:'decision',label:'Comparison result',type:'select',
+          options:[{value:'match',label:'Match — SOA agrees with approved PO'},
+                   {value:'mismatch',label:'Mismatch — SOA differs from PO'}],
+          required:true,col:12},
+        {name:'notes',label:'Review notes / mismatch details',col:12,
+          help:'For a mismatch, describe the difference (liters, unit price, amount, or document details).'}
+      ],'Purchasing.diesel_soa_match',{
+        extra:{po_id:po.id},submit:'Save comparison',
+        intro:'Compare the attached Supplier SOA against approved Diesel PO '+UI.esc(po.po_number)+
+          ' · '+UI.money(total)+'. A recorded mismatch remains open for review. No payment is made.',
+        onShow:(wrap,form)=>{
+          const result=form.querySelector('[name="decision"]');
+          const notes=form.querySelector('[name="notes"]');
+          const sync=()=>{notes.required=result.value==='mismatch';};
+          result.addEventListener('change',sync);sync();
+        },
+        after:()=>App.go('purchase_orders',{type:'fuel',po_status:'all'})
       });
     });
   },
@@ -1603,12 +1637,14 @@ App.page('purchase_orders', {
         const total=Number(snapshot.total_amount??lines.reduce((n,line)=>n+Number(line.liters||0)*Number(line.unit_price||0),0));
         return {...po,po_total:total,liters:lines.reduce((n,line)=>n+Number(line.liters||0),0)};
       });
-      const filter=['all','draft','awaiting','received','history'].includes(q.po_status)?q.po_status:'all';
+      const filter=['all','draft','awaiting','received','mismatch','history'].includes(q.po_status)?q.po_status:'all';
       const statusFilter={
         all:()=>true,
         draft:o=>o.status==='Draft',
         awaiting:o=>o.status==='Awaiting SOA',
-        history:o=>['Verified','Rejected','Discrepancy','SOA Received'].includes(o.status)
+        received:o=>o.status==='SOA Received',
+        mismatch:o=>o.status==='Discrepancy',
+        history:o=>['Verified','Rejected'].includes(o.status)
       };
       const search=String(q.search||'').toLowerCase().trim();
       const matches=orders.filter(o=>statusFilter[filter](o))
@@ -1618,6 +1654,8 @@ App.page('purchase_orders', {
         ['all','All Diesel POs',orders.length],
         ['draft','Draft',orders.filter(statusFilter.draft).length],
         ['awaiting','Awaiting SOA',orders.filter(statusFilter.awaiting).length],
+        ['received','SOA to Review',orders.filter(statusFilter.received).length],
+        ['mismatch','Mismatch',orders.filter(statusFilter.mismatch).length],
         ['history','History',orders.filter(statusFilter.history).length]
       ];
       ctx.el.innerHTML=typeSwitcher
@@ -1632,8 +1670,10 @@ App.page('purchase_orders', {
         ['Liters','liters','num'],
         ['Total','po_total','money'],
         ['Status','status','badge'],
-        ['Supplier SOA','soa_documents',(v,o)=>['SOA Received','Verified'].includes(o.status)
-          ?'<span class="badge-s green">Filed</span>'
+        ['Supplier SOA','soa_documents',(v,o)=>o.status==='Verified'
+          ?'<span class="badge-s green">Matched</span>'
+          :o.status==='Discrepancy'?'<span class="badge-s red">Mismatch</span>'
+          :o.status==='SOA Received'?'<span class="badge-s blue">Review required</span>'
           :+v>0?'<span class="badge-s blue">Photo attached</span>':'Awaiting upload']
       ],matches,{
         showAllColumns:true,directActions:true,
