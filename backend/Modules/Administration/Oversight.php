@@ -540,6 +540,60 @@ final class Oversight {
                     [$from, $to])['n'] ?? 0),
             ]);
         }
+        // Diagnostic evidence is read only. Use real classifications/relationships
+        // and leave absent causes unclassified; never infer a repair reason from
+        // an unrelated truck, expense or part release.
+        if ($kind !== 'management' && $topic === 'maintenance') {
+            $from = (string)($data['period']['from'] ?? date('Y-m-01'));
+            $to = (string)($data['period']['to'] ?? date('Y-m-d'));
+            $data['maintenanceDiagnosis'] = readSections([
+                'causes' => fn() => many($p, "SELECT COALESCE(NULLIF(TRIM(m.source),''),'Not recorded') AS label,
+                       COUNT(*) AS n FROM maintenance_jobs m
+                    WHERE m.status<>'Cancelled' AND DATE(m.created_at) BETWEEN ? AND ?
+                    GROUP BY label ORDER BY n DESC", [$from, $to]),
+                'jobs' => fn() => many($p, "SELECT m.id, m.job_ref, v.plate_number, m.source,
+                       m.problem, m.repair_performed, m.status, m.created_at
+                    FROM maintenance_jobs m JOIN vehicles v ON v.id=m.vehicle_id
+                    WHERE m.status<>'Cancelled' AND DATE(m.created_at) BETWEEN ? AND ?
+                    ORDER BY m.created_at DESC,m.id DESC LIMIT 100", [$from, $to]),
+            ]);
+        }
+        if ($kind !== 'management' && $topic === 'purchasing') {
+            $from = (string)($data['period']['from'] ?? date('Y-m-01'));
+            $to = (string)($data['period']['to'] ?? date('Y-m-d'));
+            $data['inventoryDiagnosis'] = readSections([
+                'outflow' => fn() => many($p, "SELECT pt.part_number, pt.description, pt.unit,
+                       COALESCE(NULLIF(TRIM(m.problem),''),'No linked maintenance problem') AS problem,
+                       m.job_ref, r.request_ref,
+                       SUM(-sm.quantity_delta) AS issued_quantity,
+                       ROUND(SUM(-sm.quantity_delta*sm.unit_cost),2) AS issued_value,
+                       COUNT(*) AS releases
+                    FROM stock_movements sm JOIN parts pt ON pt.id=sm.part_id
+                    LEFT JOIN maintenance_jobs m ON m.id=sm.maintenance_job_id
+                    LEFT JOIN part_requests r ON sm.reference_type='part_request' AND r.id=sm.reference_id
+                    WHERE sm.movement_type='Stock Out' AND DATE(sm.created_at) BETWEEN ? AND ?
+                    GROUP BY pt.id, m.id, r.id
+                    ORDER BY issued_value DESC LIMIT 100", [$from, $to]),
+            ]);
+        }
+        if ($kind !== 'management' && $topic === 'finance') {
+            $from = (string)($data['period']['from'] ?? date('Y-m-01'));
+            $to = (string)($data['period']['to'] ?? date('Y-m-d'));
+            // Compare equal-duration adjacent periods (the second window is
+            // immediately before the selected first window).
+            $days = (int)((strtotime($to) - strtotime($from)) / 86400) + 1;
+            $prevFrom = date('Y-m-d', strtotime($from . ' -' . $days . ' days'));
+            $prevTo = date('Y-m-d', strtotime($from . ' -1 day'));
+            $data['financeDiagnosis'] = readSections([
+                'expenseDrivers' => fn() => many($p, "SELECT COALESCE(NULLIF(TRIM(category),''),'Uncategorized') AS category,
+                       ROUND(SUM(CASE WHEN incurred_on BETWEEN ? AND ? THEN amount ELSE 0 END),2) AS current_amount,
+                       ROUND(SUM(CASE WHEN incurred_on BETWEEN ? AND ? THEN amount ELSE 0 END),2) AS previous_amount,
+                       COUNT(CASE WHEN incurred_on BETWEEN ? AND ? THEN 1 END) AS current_records
+                    FROM expenses WHERE incurred_on BETWEEN ? AND ?
+                    GROUP BY category ORDER BY current_amount DESC", [$from,$to,$prevFrom,$prevTo,$from,$to,$prevFrom,$to]),
+                'periods' => fn() => ['current_from'=>$from,'current_to'=>$to,'previous_from'=>$prevFrom,'previous_to'=>$prevTo],
+            ]);
+        }
         // Inventory movements are quantified by record and by value, avoiding
         // invalid sums of pieces, litres, and sets into one supposed unit.
         if ($topic === 'purchasing') {
