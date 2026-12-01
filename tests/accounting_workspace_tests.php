@@ -38,7 +38,12 @@ test_recreate($DB);
 $p = db();
 ok($p->query('SELECT DATABASE()')->fetchColumn() === $DB, 'db() is the disposable test database');
 test_import($p, test_sql('database/schema.sql'));
-test_import($p, test_sql('database/extension.sql'));
+// Fresh schema already declares dispatcher columns and the named constraint.
+ // Historical extension ALTERs are upgrade-only; skip them on fresh test installs.
+ $extensionSql = test_sql('database/extension.sql');
+ $extensionSql = preg_replace('/ALTER TABLE users\\s+ADD COLUMN dispatcher_truck_type VARCHAR\\(25\\).*?;/is', '', $extensionSql);
+ $extensionSql = preg_replace('/ALTER TABLE users ADD COLUMN dispatcher_truck_types JSON NULL AFTER dispatcher_truck_type\\s*;/is', '', $extensionSql);
+ test_import($p, $extensionSql);
 $staff = ['admin' => ['tvillanueva', 'Teresita Villanueva'], 'operations_head' => ['rmanalo', 'Ricardo Manalo'], 'motorpool' => ['ebautista', 'Ernesto Bautista'],
     'purchasing' => ['msantos', 'Maricel Santos'], 'finance' => ['laquino', 'Lourdes Aquino'], 'billing' => ['jramos', 'Jocelyn Ramos'], 'audit' => ['amendoza', 'Arnel Mendoza'],
     'car_carrier_dispatcher' => ['jcastillo', 'Jomar Castillo']];
