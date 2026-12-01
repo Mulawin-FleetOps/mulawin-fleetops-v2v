@@ -1,0 +1,39 @@
+name: Fuel PO and Diagnostic Checks
+on:
+  push:
+    branches: [luis]
+    paths:
+      - 'backend/Core/DieselPo.php'
+      - 'backend/Modules/Maintenance/Purchasing.php'
+      - 'backend/Modules/Administration/Oversight.php'
+      - 'public/assets/js/modules/maintenance/purchasing.js'
+      - 'public/assets/js/modules/administration/oversight.js'
+      - 'tests/fuel_po_diagnostic_contract.test.cjs'
+      - 'tests/diagnostic_evidence_contract.test.cjs'
+      - '.github/workflows/fuel-po-diagnostic-checks.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fuel-diagnostic:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: pdo_mysql
+          coverage: none
+      - name: PHP syntax for Purchasing and Diagnostic reports
+        run: |
+          php -l backend/Modules/Maintenance/Purchasing.php
+          php -l backend/Modules/Administration/Oversight.php
+          php -l backend/Core/DieselPo.php
+      - name: Frontend syntax for Fuel PO and Diagnostic Analytics
+        run: |
+          node --check public/assets/js/modules/maintenance/purchasing.js
+          node --check public/assets/js/modules/administration/oversight.js
+      - name: Fuel PO matching and Diagnostic evidence contracts
+        run: |
+          node tests/fuel_po_diagnostic_contract.test.cjs
+          node tests/diagnostic_evidence_contract.test.cjs
