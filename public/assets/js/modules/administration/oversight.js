@@ -695,6 +695,16 @@ const AnalyticsAutoSync = {
           finding('Incident repair evidence gap', unlinked+' of '+filtered.length+' displayed incident records have no explicitly linked repair.',
             'Only maintenance records linked by incident ID and trip ID are counted.',
             'Check the individual incident and Motorpool assessment. Missing links cannot establish whether a repair was unnecessary or unrecorded.');
+        // Specific incident narratives are diagnostic evidence; a category
+        // frequency on its own is only descriptive.
+        const cases=filtered.filter(x=>String(x.problem||'').trim()).slice(0,5);
+        cases.forEach(row=>finding('Incident assessment · '+row.incident_ref,
+          (row.incident_type||'Incident')+' on '+(row.trip_ref||'trip')+' — recorded issue: '+row.problem,
+          'Incident '+row.incident_ref+'; truck '+(row.plate_number||'not linked')+
+            (row.job_ref?'; linked repair '+row.job_ref+': '+(row.repair_problem||'no repair problem description'):'; no explicit repair linked'),
+          row.job_ref?'Compare the recorded Motorpool findings with the reported issue before attributing a root cause.':
+            'Review the incident assessment and clearance; the record does not establish a repair root cause.',
+          'Recorded incident and explicitly linked repair'));
         const uniqueTrips = new Set(filtered.map(x=>String(x.trip_id))).size;
         basic('Recorded incidents', Number(evidence.total ?? records.length), 'Incident date within selected period');
         basic('Trips with incidents', uniqueTrips, 'Unique trips in current evidence view');
@@ -759,6 +769,23 @@ const AnalyticsAutoSync = {
           finding('Recorded downtime concentration', (topDowntime.name||'Recorded truck')+' has '+number(topDowntime.downtime_days)+' truck-days of recorded downtime.',
             'Vehicle status-history intervals in the report.',
             'Review repair dates, awaiting-parts periods and clearance records; the number alone does not identify the reason for downtime.');
+        const mdiag=d.maintenanceDiagnosis||{}, jobs=mdiag.jobs||[], sources=mdiag.causes||[];
+        if(sources.length){
+          plot('Maintenance cases by recorded source','hbar',sources.map(x=>x.label),
+            [{label:'Cases',data:sources.map(x=>number(x.n)),color:colors[3]}],
+            {note:'Source describes how maintenance was reported (e.g. incident versus on-premise), not the physical failure cause.'});
+        }
+        const specificJobs=jobs.filter(x=>String(x.problem||'').trim()).slice(0,5);
+        specificJobs.forEach(job=>finding('Recorded maintenance problem · '+job.job_ref,
+          (job.plate_number||'Truck')+': '+job.problem,
+          'Maintenance '+job.job_ref+' (source: '+(job.source||'not recorded')+
+            '; status: '+(job.status||'not recorded')+
+            (job.repair_performed?'; recorded repair: '+job.repair_performed:'; no repair performed recorded')+')',
+          job.repair_performed?'Compare the documented repair with the reported symptom to assess whether it addressed the issue.':
+            'Inspect mechanic assessment and verification before identifying the mechanical root cause.',
+          'Maintenance records created in selected dates'));
+        supporting=reportTable('Recorded maintenance problems and repairs',
+          [['Record','job_ref'],['Truck','plate_number'],['Reported source','source'],['Problem reported','problem'],['Repair performed','repair_performed'],['Status','status']],jobs,25)+supporting;
         basic('Trucks with downtime', down.filter(x=>Number(x.downtime_days)>0).length, 'Top 10 ranked trucks');
         basic('Trucks with recorded costs', expensive.length, 'Top 10 ranked trucks');
         plot('Highest truck downtime · days', 'hbar', down.map(x=>x.name),
@@ -769,7 +796,7 @@ const AnalyticsAutoSync = {
           {money:true,note:'Costs are drawn from released parts and recorded maintenance expenses.'});
         plot('Repeat repairs by truck', 'bar', top.map(x=>x.plate_number),
           [{label:'Repairs',data:top.map(x=>Number(x.repairs)),color:colors[1]}]);
-        supporting = recordTable(fleet,'Highest downtime',10)+recordTable(fleet,'Highest maintenance expenses',10);
+        supporting += recordTable(fleet,'Highest downtime',10)+recordTable(fleet,'Highest maintenance expenses',10);
         note = '5.2.2 · Truck downtime uses status-history intervals; cost rankings reflect recorded parts and other expenses.';
       } else {
         cardsOf(fleet,['Maintenance records','Completed','Downtime (truck-days)','Maintenance expenses']);
@@ -803,6 +830,33 @@ const AnalyticsAutoSync = {
           finding('Largest payable due-date group', (largestDue.label||'Unclassified')+' holds '+UI.money(largestDue.value)+' in unpaid balances.',
             'Outstanding regular payable balances and received-but-unpaid PO values; POs without due dates are labeled separately.',
             'Review the underlying payable or PO documents and payment status. The grouping is not proof of cash shortage.');
+        const fdiag=d.financeDiagnosis||{}, expenseDrivers=(fdiag.expenseDrivers||[])
+          .filter(x=>number(x.current_amount)!==0||number(x.previous_amount)!==0);
+        const currentExpenses=expenseDrivers.reduce((sum,x)=>sum+number(x.current_amount),0);
+        const previousExpenses=expenseDrivers.reduce((sum,x)=>sum+number(x.previous_amount),0);
+        const delta=currentExpenses-previousExpenses;
+        if(expenseDrivers.length){
+          const increased=expenseDrivers.map(x=>({...x,change:number(x.current_amount)-number(x.previous_amount)}))
+            .filter(x=>x.change>0).sort((a,b)=>b.change-a.change);
+          finding('Recorded expense change against previous period',
+            UI.money(currentExpenses)+' this period versus '+UI.money(previousExpenses)+' in the previous equal-length period ('+
+              (delta>=0?'+':'')+UI.money(delta)+' change).',
+            'Expense incurred_on dates: '+(fdiag.periods?.current_from||'selected start')+' to '+(fdiag.periods?.current_to||'selected end')+
+              ' versus '+(fdiag.periods?.previous_from||'previous start')+' to '+(fdiag.periods?.previous_to||'previous end')+'.',
+            increased.length?'Largest positive category change: '+increased[0].category+' ('+UI.money(increased[0].change)+
+              '). Inspect its underlying expense entries; category contribution is not a reason for the spending.':
+              'No category increased in recorded spending. Review the transaction register for any unexplained change.',
+            'Equal-length recorded expense periods');
+          plot('Expense category contributions to period change','bar',expenseDrivers.map(x=>x.category),
+            [{label:'Previous period',data:expenseDrivers.map(x=>number(x.previous_amount)),color:colors[1]},
+             {label:'Selected period',data:expenseDrivers.map(x=>number(x.current_amount)),color:colors[3]}],
+            {money:true,note:'Compares recorded expenses in equal-duration periods, not outstanding payables.'});
+          supporting=reportTable('Expense category variance and transaction counts',
+            [['Category','category'],['Previous',x=>moneyFmt(x.previous_amount)],
+             ['Selected period',x=>moneyFmt(x.current_amount)],
+             ['Change',x=>moneyFmt(number(x.current_amount)-number(x.previous_amount))],
+             ['Transactions', 'current_records']],expenseDrivers,20)+supporting;
+        }
         basic('Outstanding receivables',value(money,'Outstanding receivables'),'All open invoices','money');
         basic('Overdue receivables',value(money,'Overdue'),'All invoices past recorded due date','money');
         basic('Overdue accounts',overdue.length,'Top 12 shown; see full records in Finance');
@@ -814,7 +868,7 @@ const AnalyticsAutoSync = {
           {money:true,note:'Compares currently unpaid balances grouped by their recorded payable category. Received, unpaid Purchase Orders have no expense category and appear separately as Purchase orders (uncategorized). These are current obligations, not a historical expense total. The grouping does not imply why payments remain outstanding.'});
         plot('Payables grouped by due date','bar',(d.payDue||[]).map(x=>x.label),
           [{label:'Balance',data:(d.payDue||[]).map(x=>Number(x.value)),color:colors[2]}],{money:true});
-        supporting = recordTable(money,'Overdue accounts',12)+recordTable(money,'Billing by client',12);
+        supporting += recordTable(money,'Overdue accounts',12)+recordTable(money,'Billing by client',12);
         note = '5.2.3 · Aging buckets and overdue rankings identify outstanding accounts, not causes of nonpayment.';
       } else {
         cardsOf(money,['Billed (invoices)','Collected','Expenses','Outstanding receivables']);
@@ -863,6 +917,30 @@ const AnalyticsAutoSync = {
           finding('Parts consumption cost concentration', (highestValue.description||highestValue.part_number)+' ('+highestValue.part_number+') accounts for '+UI.money(highestValue.value)+' in issued value.',
             'Quantity issued multiplied by recorded unit cost on stock-out movements, grouped by Part ID.',
             'Inspect the related stock-out records and repairs before attributing the cost to a specific defect.');
+        const inv=d.inventoryDiagnosis||{}, releases=inv.outflow||[];
+        const linkedReleases=releases.filter(row=>row.job_ref&&number(row.issued_value)>0);
+        const unlinkedReleases=releases.filter(row=>!row.job_ref&&number(row.issued_value)>0);
+        if(linkedReleases.length){
+          const sample=linkedReleases[0];
+          finding('Parts issued against recorded maintenance',
+            (sample.description||sample.part_number)+' ('+sample.part_number+') issued for '+sample.job_ref+
+              ' — '+UI.money(sample.issued_value)+' across '+number(sample.releases)+' stock-out movements.',
+            'Linked maintenance problem: '+(sample.problem||'not recorded')+
+              '. Parts request: '+(sample.request_ref||'not linked')+'.',
+            'Inspect the recorded part request, job assessment and release to verify why this part was needed.',
+            'Part movement joined to explicit maintenance_job_id');
+        }
+        if(unlinkedReleases.length)
+          finding('Stock-out releases without linked maintenance records',
+            unlinkedReleases.length+' grouped stock-out entries have no linked maintenance job.',
+            'Reference IDs are retained where present; an absent maintenance_job_id is not assigned to a truck repair.',
+            'Check stock release documentation and recorded requests to establish the purpose of each release.',
+            'Selected-period stock movements');
+        supporting=reportTable('Issued parts linked to maintenance / requests',
+          [['Part ID','part_number'],['Specification','description'],['Request','request_ref'],
+           ['Maintenance record','job_ref'],['Recorded problem','problem'],
+           ['Issued quantity','issued_quantity'],['Unit','unit'],['Issued value',x=>moneyFmt(x.issued_value)]],
+          releases,30)+supporting;
         basic('Frequently used parts',used.length,'Top 12 ranked parts');
         basic('Parts with stock-out',parts.filter(x=>Number(x.stock_out)>0).length,'Within first 50 parts');
         plot('Most used parts by issued value','hbar',used.map(x=>x.part_number),
