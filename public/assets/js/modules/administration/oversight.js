@@ -651,6 +651,12 @@ const AnalyticsAutoSync = {
       charts.push('<div class="ax-chart-card">' + UI.wsPanel(title, 'bi-bar-chart-line',
         '<div class="ax-chart-inner">' + body + guide + '</div>', {}) + '</div>');
     };
+    // Diagnostic statements are computed from displayed, recorded evidence.
+    // A correlated pattern is a lead to investigate, never a proven cause.
+    const findings = [];
+    const finding = (title, observed, evidence, investigate, basis='Selected reporting period') =>
+      findings.push({title, observed, evidence, investigate, basis});
+    const number = x => Number(x)||0;
     let supporting = '', note = '';
     const basic = (label, n, hint, format) => kpis.push({label, value: n, hint: hint || '', format: format || ''});
 
@@ -679,6 +685,16 @@ const AnalyticsAutoSync = {
         const selected = types.includes(type) ? type : '';
         const filtered = selected ? records.filter(x=>String(x.incident_type || 'Not coded')===selected) : records;
         const linked = filtered.filter(x=>x.job_id).length;
+        const topIncident = types.map((name,i)=>({name,count:counts[i]})).sort((a,b)=>b.count-a.count)[0];
+        if(topIncident && topIncident.count>0)
+          finding('Most recorded incident type', topIncident.name+' ('+topIncident.count+' recorded incidents)',
+            'Incidents grouped by their saved incident_type and incident_at in the selected period.',
+            'Review the linked incident forms, affected truck, location and repair evidence before explaining why these incidents happened.');
+        const unlinked=filtered.length-linked;
+        if(unlinked>0)
+          finding('Incident repair evidence gap', unlinked+' of '+filtered.length+' displayed incident records have no explicitly linked repair.',
+            'Only maintenance records linked by incident ID and trip ID are counted.',
+            'Check the individual incident and Motorpool assessment. Missing links cannot establish whether a repair was unnecessary or unrecorded.');
         const uniqueTrips = new Set(filtered.map(x=>String(x.trip_id))).size;
         basic('Recorded incidents', Number(evidence.total ?? records.length), 'Incident date within selected period');
         basic('Trips with incidents', uniqueTrips, 'Unique trips in current evidence view');
@@ -733,6 +749,16 @@ const AnalyticsAutoSync = {
       if (diagnostic) {
         const down = (((fleet.tables||[]).find(x=>x.title==='Highest downtime')||{}).rows||[]).slice(0,10);
         const expensive = (((fleet.tables||[]).find(x=>x.title==='Highest maintenance expenses')||{}).rows||[]).slice(0,10);
+        const topRepeat=[...top].sort((a,b)=>number(b.repairs)-number(a.repairs))[0];
+        if(topRepeat && number(topRepeat.repairs)>1)
+          finding('Repeated maintenance records', (topRepeat.plate_number||'Recorded truck')+' has '+number(topRepeat.repairs)+' recorded repairs.',
+            'Count of maintenance records for the truck in the selected period.',
+            'Inspect its problem descriptions and corrective maintenance history. A repeated record does not prove the same defect recurred.');
+        const topDowntime=[...down].sort((a,b)=>number(b.downtime_days)-number(a.downtime_days))[0];
+        if(topDowntime && number(topDowntime.downtime_days)>0)
+          finding('Recorded downtime concentration', (topDowntime.name||'Recorded truck')+' has '+number(topDowntime.downtime_days)+' truck-days of recorded downtime.',
+            'Vehicle status-history intervals in the report.',
+            'Review repair dates, awaiting-parts periods and clearance records; the number alone does not identify the reason for downtime.');
         basic('Trucks with downtime', down.filter(x=>Number(x.downtime_days)>0).length, 'Top 10 ranked trucks');
         basic('Trucks with recorded costs', expensive.length, 'Top 10 ranked trucks');
         plot('Highest truck downtime · days', 'hbar', down.map(x=>x.name),
@@ -765,6 +791,18 @@ const AnalyticsAutoSync = {
       if (diagnostic) {
         const overdue = (((money.tables||[]).find(x=>x.title==='Overdue accounts')||{}).rows||[]).slice(0,12);
         const aging = d.aging||[];
+        const pendingReceivables=aging.reduce((sum,row)=>sum+number(row.value),0);
+        const overdueBalance=aging.filter(x=>x.label!=='Not yet due').reduce((sum,row)=>sum+number(row.value),0);
+        if(pendingReceivables>0)
+          finding('Receivables timing', UI.money(overdueBalance)+' overdue out of '+UI.money(pendingReceivables)+' total open receivables.',
+            'Current invoice balances grouped by their recorded due date; this is a live snapshot, not a historical trend.',
+            overdueBalance>0?'Review invoice due dates and recorded collections before assessing late payment.':'No recorded overdue invoice balance in the current snapshot; monitor upcoming due dates.');
+        const dueGroups=d.payDue||[];
+        const largestDue=[...dueGroups].sort((a,b)=>number(b.value)-number(a.value))[0];
+        if(largestDue && number(largestDue.value)>0)
+          finding('Largest payable due-date group', (largestDue.label||'Unclassified')+' holds '+UI.money(largestDue.value)+' in unpaid balances.',
+            'Outstanding regular payable balances and received-but-unpaid PO values; POs without due dates are labeled separately.',
+            'Review the underlying payable or PO documents and payment status. The grouping is not proof of cash shortage.');
         basic('Outstanding receivables',value(money,'Outstanding receivables'),'All open invoices','money');
         basic('Overdue receivables',value(money,'Overdue'),'All invoices past recorded due date','money');
         basic('Overdue accounts',overdue.length,'Top 12 shown; see full records in Finance');
@@ -815,6 +853,16 @@ const AnalyticsAutoSync = {
       const by = type => types.find(x=>x.type===type)||{};
       const used = (purchase.topUsed||[]).slice(0,12);
       if (diagnostic) {
+        const highestReleases=[...used].sort((a,b)=>number(b.releases)-number(a.releases))[0];
+        if(highestReleases && number(highestReleases.releases)>0)
+          finding('Repeated part releases', (highestReleases.description||highestReleases.part_number)+' ('+highestReleases.part_number+') has '+number(highestReleases.releases)+' stock-out releases.',
+            'Recorded stock-out movement count for the selected period, grouped by specific Part ID.',
+            'Review the linked release/maintenance records to establish whether the demand came from different trucks or a recurring repair.');
+        const highestValue=[...used].sort((a,b)=>number(b.value)-number(a.value))[0];
+        if(highestValue && number(highestValue.value)>0)
+          finding('Parts consumption cost concentration', (highestValue.description||highestValue.part_number)+' ('+highestValue.part_number+') accounts for '+UI.money(highestValue.value)+' in issued value.',
+            'Quantity issued multiplied by recorded unit cost on stock-out movements, grouped by Part ID.',
+            'Inspect the related stock-out records and repairs before attributing the cost to a specific defect.');
         basic('Frequently used parts',used.length,'Top 12 ranked parts');
         basic('Parts with stock-out',parts.filter(x=>Number(x.stock_out)>0).length,'Within first 50 parts');
         plot('Most used parts by issued value','hbar',used.map(x=>x.part_number),
