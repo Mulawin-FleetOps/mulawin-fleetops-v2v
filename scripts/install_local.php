@@ -61,7 +61,7 @@ try {
       ['billing','billing','Billing',null]
     ];
     $p->beginTransaction();
-    $q=$p->prepare('INSERT INTO users(username,email,password_hash,full_name,role,shift,must_change_password,active) VALUES(?,?,?,?,?,?,0,1)');
+    $q=$p->prepare('INSERT INTO users(username,email,password_hash,full_name,role,shift,active) VALUES(?,?,?,?,?,?,1)');
     foreach($accounts as [$user,$role,$label,$shift]) {
         $q->execute([$user,$user.'@example.invalid',password_hash($password,PASSWORD_DEFAULT),$label,$role,$shift]);
         audit($p,null,'Access','user '.$p->lastInsertId(),'account created from local installer',$user.' / '.$role);
