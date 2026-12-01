@@ -1,0 +1,60 @@
+name: Accounting End-to-End Checks
+on:
+  push:
+    branches: [luis]
+    paths:
+      - 'backend/Modules/Accounting/**'
+      - 'backend/Core/Money.php'
+      - 'backend/Modules/Maintenance/Purchasing.php'
+      - 'public/assets/js/modules/accounting/**'
+      - 'public/assets/js/core.js'
+      - 'tests/accounting_payment_contract.test.cjs'
+      - '.github/workflows/accounting-checks.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  accounting:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: 'yes'
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=12
+    env:
+      TEST_DB_HOST: 127.0.0.1
+      TEST_DB_USER: root
+      TEST_DB_PASS: ''
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: pdo_mysql
+          coverage: none
+      - name: Syntax and accounting payment behavior contracts
+        run: |
+          for f in backend/Modules/Accounting/*.php backend/Core/Money.php; do php -l "$f" || exit 1; done
+          for f in public/assets/js/modules/accounting/*.js; do node --check "$f" || exit 1; done
+          node --check public/assets/js/core.js
+          node tests/accounting_payment_contract.test.cjs
+      - name: Finance-Purchasing inventory and budget integrity
+        run: php tests/run_inventory_finance_tests.php
+      - name: Purchasing to Finance PO money lifecycle
+        run: php tests/run_purchasing_finance_tests.php
+      - name: Billing verification and adjustment workflow
+        run: php tests/run_billing_adjustment_tests.php
+      - name: Finance-Billing workspace and access behavior
+        run: php tests/run_accounting_workspace_tests.php
+      - name: Trip fund release and liquidation workflow
+        run: php tests/run_fund_release_tests.php
+      - name: Cross-department accounting end-to-end
+        run: php tests/run_integration_workflow_tests.php
